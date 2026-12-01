@@ -1,0 +1,60 @@
+<!doctype html>
+<!--
+  README 素材渲染器：用工坊自己的 spec.js + renderer.js 把社区皮肤渲染成透明底 PNG。
+  用法：在仓库根目录起一个静态服务器，然后用无头 Chromium 打开：
+    /assets/readme/source/render-cats.html?slugs=angel-black-cat,tom&scale=3
+  页面会在 <pre id="out"> 中输出 {slug: dataURL} 的 JSON，供同目录的 export-cats.mjs 落盘。
+-->
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>render cats</title></head>
+<body style="margin:0;background:transparent">
+<pre id="out"></pre>
+<script src="../../../i18n.js"></script>
+<script src="../../../spec.js"></script>
+<script src="../../../renderer.js"></script>
+<script src="../../../pixel-layers.js"></script>
+<script src="../../../decorations.js"></script>
+<script>
+(async () => {
+  const params = new URLSearchParams(location.search);
+  const slugs = (params.get('slugs') || '').split(',').filter(Boolean);
+  const scale = Number(params.get('scale') || 3);
+  const Renderer = window.KuroRenderer;
+  const Spec = window.KuroSpec;
+  const result = {};
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  for (const slug of slugs) {
+    try {
+      // "@black" 形式表示内置皮肤 skins/black.kurocat，其余为社区皮肤 slug
+      const src = slug.startsWith('@')
+        ? `../../../skins/${slug.slice(1)}.kurocat`
+        : `../../../community/${slug}/skin.kurocat`;
+      const raw = await fetch(src).then((r) => r.json());
+      const resolved = Spec.resolveSkin(raw);
+      Renderer.preloadDecorations(resolved.decorations);
+      if (Renderer.preloadSpecialAssets) Renderer.preloadSpecialAssets(resolved.renderStyle, () => {});
+      const canvas = document.createElement('canvas');
+      canvas.width = 360 * scale;
+      canvas.height = 320 * scale;
+      const ctx = canvas.getContext('2d');
+      const st = Renderer.createDefaultState();
+      st.time = 0.6;
+      st.tailPhase = 0.9;
+      const draw = () => Renderer.drawScene(ctx, resolved, st, {
+        kbTheme: 'classicMilk', whiteOutline: true,
+      });
+      draw();
+      // 贴纸、像素图层和专属素材都是异步加载的，多画几次等它们就位
+      for (let i = 0; i < 6; i++) { await wait(250); draw(); }
+      result[slug] = canvas.toDataURL('image/png');
+    } catch (err) {
+      result[slug] = 'ERROR: ' + err.message;
+    }
+  }
+  document.getElementById('out').textContent = JSON.stringify(result);
+  document.title = 'done';
+})();
+</script>
+</body>
+</html>
